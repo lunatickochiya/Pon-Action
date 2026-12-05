@@ -1,12 +1,20 @@
 {
 	"luci-mod-status-autoset": {
-		"description": "Grant access to autoset",
+		"description": "Grant access to autoset status helpers",
 		"read": {
 			"ubus": {
 				"file": [ "exec" ]
 			},
 			"file": {
-				"/usr/libexec/autoset/sysinfo": [ "exec" ]
+				"/usr/libexec/autoset/sysinfo": [ "exec" ],
+				"/sbin/tempinfo": [ "exec" ],
+				"/sbin/usage": [ "exec" ],
+				"/sbin/cpuinfo": [ "exec" ],
+				"/proc/loadavg": [ "read" ],
+				"/proc/stat": [ "read" ],
+				"/etc/os-release": [ "read" ],
+				"/usr/lib/os-release": [ "read" ],
+				"/etc/bench.log": [ "read" ]
 			}
 		}
 	}
