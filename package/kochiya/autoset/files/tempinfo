@@ -3,12 +3,14 @@
 #
 # 按 /etc/openwrt_release 的板级信息分支（OPENWRT_BOARD / DISTRIB_TARGET，
 # 形如 airoha/an7581），采集：
-#   CPU  —— /sys/class/thermal/thermal_zone0
-#   WiFi —— mt76 hwmon（phy*/hwmon* 或 phy*/device/hwmon/hwmon*）
+#   CPU  —— CPU ADC（cpu-die-thermal，sensor 1）；老固件回退主 ADC
+#   SoC  —— 主 ADC（cpu-thermal，sensor 0）
+#   WiFi —— 无线驱动 hwmon（phy*/hwmon*、phy*/device/hwmon/hwmon* 等）
+#           或名称含 wifi/wlan/phy 的 thermal zone
 #   PON  —— airoha 平台经 ponctl 读取光模块温度（可选光功率/电流/电压）
 #
 # 输出示例：
-#   CPU: 58.7°C, WiFi: 46.0°C 48.0°C, PON: 48.5°C
+#   CPU: 58.7°C, SoC: 56.9°C, WiFi: 46.0°C 48.0°C, PON: 48.5°C
 
 . /etc/openwrt_release
 
@@ -37,50 +39,62 @@ jf() {
 	printf '%s' "$pon_json" | /usr/bin/jsonfilter -q -e "$1" 2>"/dev/null"
 }
 
-case "$BOARD" in
-ipq40xx/*|ipq806x/*)
-	wifi_temp="$(awk '{printf("%.1f°C ", $0 / 1000)}' "$IEEE_PATH"/phy*/device/hwmon/hwmon*/temp1_input 2>"/dev/null" | awk '$1=$1')"
-	;;
-mediatek/mt7622)
-	wifi_temp="$(awk '{printf("%.1f°C ", $0 / 1000)}' "$IEEE_PATH"/wl*/hwmon*/temp1_input 2>"/dev/null" | awk '$1=$1')"
-	;;
-airoha/*)
-	# mt76 的 hwmon 可能挂在 phy*/hwmon*，也可能在 phy*/device/hwmon/hwmon*，
-	# 两种路径都试，并按真实路径去重（两种 glob 可能指向同一个 hwmon）
-	wifi_seen=""
-	for p in "$IEEE_PATH"/phy*/hwmon*/temp1_input \
-	         "$IEEE_PATH"/phy*/device/hwmon/hwmon*/temp1_input; do
-		[ -r "$p" ] || continue
-		rp="$(readlink -f "$p" 2>"/dev/null")"
-		[ -n "$rp" ] || rp="$p"
-		case " $wifi_seen " in *" $rp "*) continue ;; esac
-		wifi_seen="$wifi_seen $rp"
-		t="$(awk '{printf("%.1f°C", $0 / 1000)}' "$p" 2>"/dev/null")"
-		[ -n "$t" ] && wifi_temp="${wifi_temp:+$wifi_temp }$t"
-	done
-	;;
-*)
-	wifi_temp="$(awk '{printf("%.1f°C ", $0 / 1000)}' "$IEEE_PATH"/phy*/hwmon*/temp1_input 2>"/dev/null" | awk '$1=$1')"
-	;;
-esac
+# CPU ADC 是 cpu-die-thermal（sensor 1）；主 ADC（cpu-thermal）作为 SoC 温度。
+# 老固件只有 cpu-thermal 时，CPU 温度回退到主 ADC。
+cpu_temp=""
+soc_temp=""
 
-case "$BOARD" in
-ipq40xx/*)
-	if [ -e "$IEEE_PATH/phy0/hwmon0/temp1_input" ]; then
-		mt76_temp="$(awk -F ': ' '{print $2}' "$IEEE_PATH/phy0/hwmon0/temp1_input" 2>"/dev/null")°C"
-	fi
-	[ -z "$mt76_temp" ] || wifi_temp="${wifi_temp:+$wifi_temp }$mt76_temp"
-	;;
-*)
-	cpu_temp="$(awk '{printf("%.1f°C", $0 / 1000)}' "$THERMAL_PATH/thermal_zone0/temp" 2>"/dev/null")"
-	;;
-esac
+for z in "$THERMAL_PATH"/thermal_zone*; do
+	[ -r "$z/temp" ] || continue
 
-case "$BOARD" in
-ipq50xx/*)
-	cpu_temp=""$(cat /sys/class/thermal/thermal_zone0/temp)°C""
-	;;
-esac
+	zt="$(cat "$z/type" 2>"/dev/null")"
+	t="$(awk '{printf("%.1f°C", $0 / 1000)}' "$z/temp" 2>"/dev/null")"
+	[ -n "$t" ] || continue
+
+	case "$zt" in
+		*cpu-die*|*cpu_die*) cpu_temp="$t" ;;
+		cpu-thermal|*cpu*) [ -z "$soc_temp" ] && soc_temp="$t" ;;
+	esac
+done
+
+[ -n "$cpu_temp" ] || cpu_temp="$soc_temp"
+
+# WiFi 温度：
+#   1) 无线驱动注册的 hwmon（ath11k/ath12k/mt76 等，多种挂载路径都试）
+#   2) 名称含 wifi/wlan/wireless/phy/radio 的 thermal zone
+wifi_temp=""
+wifi_seen=""
+
+add_wifi_temp() {
+	[ -r "$1" ] || return 0
+
+	rp="$(readlink -f "$1" 2>"/dev/null")"
+	[ -n "$rp" ] || rp="$1"
+	case " $wifi_seen " in *" $rp "*) return 0 ;; esac
+	wifi_seen="$wifi_seen $rp"
+
+	t="$(awk '{printf("%.1f°C", $0 / 1000)}' "$1" 2>"/dev/null")"
+	[ -n "$t" ] && wifi_temp="${wifi_temp:+$wifi_temp }$t"
+}
+
+for p in "$IEEE_PATH"/phy*/hwmon*/temp1_input \
+         "$IEEE_PATH"/phy*/hwmon/hwmon*/temp1_input \
+         "$IEEE_PATH"/phy*/device/hwmon/hwmon*/temp1_input \
+         "$IEEE_PATH"/wl*/hwmon*/temp1_input; do
+	add_wifi_temp "$p"
+done
+
+for z in "$THERMAL_PATH"/thermal_zone*; do
+	[ -r "$z/temp" ] || continue
+
+	zt="$(cat "$z/type" 2>"/dev/null")"
+	case "$zt" in
+		*wifi*|*wlan*|*wireless*|*phy*|*radio*) ;;
+		*) continue ;;
+	esac
+
+	add_wifi_temp "$z/temp"
+done
 
 # ---------------------------------------------------------------- PON 光模块
 # ponctl 由 airoha-ponctl 提供，status --json 已换算好温度/光功率/电流/电压：
@@ -119,6 +133,7 @@ esac
 out=""
 
 [ -n "$cpu_temp" ]  && out="CPU: $cpu_temp"
+[ -n "$soc_temp" ] && [ "$soc_temp" != "$cpu_temp" ] && out="${out:+$out, }SoC: $soc_temp"
 [ -n "$wifi_temp" ] && out="${out:+$out, }WiFi: $wifi_temp"
 
 if [ -n "$pon_temp" ]; then
