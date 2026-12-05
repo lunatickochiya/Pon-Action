@@ -1,0 +1,99 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: OpenCode <opencode@local>
+Date: Sat, 5 Dec 2026 09:30:00 +0800
+Subject: [PATCH] luci-mod-status: do not let one slow include block overview
+
+The status overview waits for every include's load() promise before it
+renders anything.  A single blocking RPC (for example the DDNS status
+query while WAN/DNS is not ready) therefore leaves the page stuck on
+"Loading view..." forever.
+
+Race each include against an 8 second timeout and bound the network
+cache flush to 3 seconds.  On timeout the affected section is skipped
+for this render and retried on a later poll; the rest of the overview
+is shown immediately.
+
+---
+--- a/modules/luci-mod-status/htdocs/luci-static/resources/view/status/index.js
++++ b/modules/luci-mod-status/htdocs/luci-static/resources/view/status/index.js
+@@ -42,9 +42,63 @@
+ 			}
+ 
+ 			if (typeof(includes[i].load) == 'function') {
+-				tasks.push(includes[i].load().catch(L.bind(function() {
+-					this.failed = true;
+-				}, includes[i])));
++				const inc = includes[i];
++
++				tasks.push(new Promise(function(resolve) {
++					var settled = false;
++					var timer = setTimeout(function() {
++						if (settled)
++							return;
++
++						settled = true;
++						inc.failed = true;
++
++						setTimeout(function() {
++							inc.failed = false;
++						}, 15000);
++
++						resolve(null);
++					}, 8000);
++
++					try {
++						inc.load().then(function(value) {
++							if (settled)
++								return;
++
++							settled = true;
++							clearTimeout(timer);
++							inc.failed = false;
++							resolve(value);
++						}, function() {
++							if (settled)
++								return;
++
++							settled = true;
++							clearTimeout(timer);
++							inc.failed = true;
++
++							setTimeout(function() {
++								inc.failed = false;
++							}, 15000);
++
++							resolve(null);
++						});
++					}
++					catch (e) {
++						if (settled)
++							return;
++
++						settled = true;
++						clearTimeout(timer);
++						inc.failed = true;
++
++						setTimeout(function() {
++							inc.failed = false;
++						}, 15000);
++
++						resolve(null);
++					}
++				}));
+ 
+ 				has_load = true;
+ 			}
+@@ -57,7 +111,12 @@
+ 	},
+ 
+ 	poll_status: function(includes, containers, first_load) {
+-		return network.flushCache().then(L.bind(
++		return Promise.race([
++			network.flushCache().catch(function() {}),
++			new Promise(function(resolve) {
++				setTimeout(resolve, 3000);
++			})
++		]).then(L.bind(
+ 			this.invokeIncludesLoad, this, includes, first_load
+ 		)).then(function(results) {
+ 			for (var i = 0; i < includes.length; i++) {

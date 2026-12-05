@@ -1,0 +1,60 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: OpenCode <opencode@local>
+Date: Sat, 5 Dec 2026 09:30:00 +0800
+Subject: [PATCH] luci-app-ddns: do not block rpcd in get_services_status
+
+At boot /var/run is empty, so the DDNS status query runs
+dynamic_dns_lucihelper.sh for every configured service.  The helper
+executes nslookup synchronously; when WAN/DNS is not ready yet it can
+block for a long time.  The query runs inside rpcd, which is
+single-threaded, so every other LuCI RPC queued behind it and the status
+overview hung on its loading spinner.
+
+Only perform the DNS lookup for services that are actually running
+(pid > 0).  For a running service, bound the helper with
+"timeout -s KILL 3" so a dead resolver can no longer wedge rpcd.  The
+registered IP cached in <service>.ip is still shown for stopped
+services.
+
+---
+--- a/applications/luci-app-ddns/root/usr/share/rpcd/ucode/ddns.uc
++++ b/applications/luci-app-ddns/root/usr/share/rpcd/ucode/ddns.uc
+@@ -115,9 +115,16 @@
+ 				if (section == '.anonymous')
+ 					return;
+ 
++				let pid = int(readfile(`${rundir}/${section}.pid`) || 0);
++
++				// if killcmd succeeds (0) to re-nice the process, we do not assume the pid is dead
++				if (pid > 0 && killcmd(pid)) {
++					pid = 0;
++				}
++
+ 				if (stat(`${rundir}/${section}.ip`)?.type == 'file') {
+ 					ip = readfile(`${rundir}/${section}.ip`);
+-				} else {
++				} else if (pid > 0) {
+ 					const dnsServer = s['dns_server'] || '';
+ 					const forceIpVersion = int(s['force_ipversion'] || 0);
+ 					const forceDnsTcp = int(s['force_dnstcp'] || 0);
+@@ -136,19 +143,12 @@
+ 					if (length(dnsServer) > 0) push(command, '-d', shellquote(dnsServer));
+ 					push(command, '-- get_registered_ip');
+ 
+-					const result = system(`${join(' ', command)}`);
++					const result = system(`/usr/bin/timeout -s KILL 3 ${join(' ', command)}`);
+ 				}
+ 
+ 				lastUpdate = int(readfile(`${rundir}/${section}.update`) || 0);
+ 				nextCheck = int(readfile(`${rundir}/${section}.nextcheck`) || 0);
+ 
+-				let pid = int(readfile(`${rundir}/${section}.pid`) || 0);
+-
+-				// if killcmd succeeds (0) to re-nice the process, we do not assume the pid is dead
+-				if (pid > 0 && killcmd(pid)) {
+-					pid = 0;
+-				}
+-
+ 				let _uptime = int(uptime());
+ 
+ 				const forcedUpdateInterval = calc_seconds(
