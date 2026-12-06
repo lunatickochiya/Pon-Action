@@ -1,0 +1,211 @@
+<%+header%>
+
+<style>
+	.ovpn-conn-wrap {
+		overflow-x: auto;
+	}
+	.ovpn-conn-table {
+		width: 100%;
+		border-collapse: collapse;
+	}
+	.ovpn-conn-table th,
+	.ovpn-conn-table td {
+		padding: 6px 8px;
+		border-bottom: 1px solid var(--border-color, #ddd);
+		text-align: left;
+		vertical-align: top;
+		white-space: nowrap;
+	}
+	.ovpn-conn-table th {
+		background: var(--cbi-section-bg-alt, #f5f5f5);
+		font-weight: 600;
+	}
+	.ovpn-conn-table tbody tr:hover {
+		background: var(--cbi-section-bg-alt, #f5f5f5);
+	}
+	.ovpn-conn-summary {
+		margin: 0 0 10px;
+		line-height: 1.8;
+	}
+	.ovpn-conn-muted {
+		color: #7f8c8d;
+	}
+	.ovpn-conn-warn {
+		color: #e67e22;
+	}
+	.ovpn-conn-bad {
+		color: #e74c3c;
+	}
+</style>
+
+<div class="cbi-map">
+	<h2 name="content"><%:OpenVPN Connections%></h2>
+	<div class="cbi-map-descr">
+		<%:Live clients from the OpenVPN status file.%>
+		<%:The public IP is the address the client uses to reach the server; behind NAT it is the NAT egress address.%>
+		<%:Traffic is measured on the server side (received from / sent to the client).%>
+	</div>
+
+	<fieldset class="cbi-section">
+		<p id="ovpn_conn_summary" class="ovpn-conn-summary">
+			<em><%:Collecting data...%></em>
+		</p>
+
+		<div class="ovpn-conn-wrap">
+			<table class="ovpn-conn-table" id="ovpn_conn_table" style="display:none">
+				<thead>
+					<tr>
+						<th>#</th>
+						<th><%:User%></th>
+						<th><%:VPN IP%></th>
+						<th><%:Public IP%></th>
+						<th><%:Received%></th>
+						<th><%:Sent%></th>
+						<th><%:Connected since%></th>
+						<th><%:Duration%></th>
+						<th><%:Cipher%></th>
+					</tr>
+				</thead>
+				<tbody></tbody>
+			</table>
+		</div>
+
+		<p id="ovpn_conn_empty" style="display:none"><%:No clients connected.%></p>
+		<p id="ovpn_conn_note" class="ovpn-conn-muted"></p>
+	</fieldset>
+</div>
+
+<script type="text/javascript">//<![CDATA[
+XHR.poll(5, '<%=url([[admin]], [[services]], [[openvpn-server]], [[status]])%>', null,
+	function(x, data) {
+		var summary = document.getElementById('ovpn_conn_summary');
+		var table   = document.getElementById('ovpn_conn_table');
+		var tbody   = table ? table.getElementsByTagName('tbody')[0] : null;
+		var empty   = document.getElementById('ovpn_conn_empty');
+		var note    = document.getElementById('ovpn_conn_note');
+
+		if (!summary || !table || !tbody || !empty || !note || !data || typeof data !== 'object')
+			return;
+
+		function esc(v) {
+			return String(v == null ? '' : v).replace(/[&<>"']/g, function(ch) {
+				return {
+					'&': '&amp;',
+					'<': '&lt;',
+					'>': '&gt;',
+					'"': '&quot;',
+					"'": '&#39;'
+				}[ch];
+			});
+		}
+
+		function fmtBytes(n) {
+			n = Number(n) || 0;
+			if (n < 1024)
+				return n + ' B';
+
+			var units = ['KB', 'MB', 'GB', 'TB'];
+			var i = -1;
+			do {
+				n /= 1024;
+				i++;
+			} while (n >= 1024 && i < units.length - 1);
+
+			return (n >= 100 ? n.toFixed(0) : n.toFixed(1)) + ' ' + units[i];
+		}
+
+		function fmtDuration(s) {
+			s = Math.max(0, parseInt(s, 10) || 0);
+
+			var d = Math.floor(s / 86400);
+			s %= 86400;
+			var h = Math.floor(s / 3600);
+			s %= 3600;
+			var m = Math.floor(s / 60);
+			s %= 60;
+
+			if (d > 0)
+				return d + 'd ' + h + 'h ' + m + 'm';
+			if (h > 0)
+				return h + 'h ' + m + 'm';
+			if (m > 0)
+				return m + 'm ' + s + 's';
+			return s + 's';
+		}
+
+		var clients = data.clients;
+		if (!clients || typeof clients.length !== 'number')
+			clients = [];
+
+		var count = parseInt(data.client_count, 10);
+		if (isNaN(count))
+			count = clients.length;
+		var max = parseInt(data.max_clients, 10) || 0;
+
+		var head = [];
+		head.push('<b><%:Online users%>:</b> ' + count + (max > 0 ? ' / ' + max : ''));
+		if (data.server_endpoint)
+			head.push('<b><%:Server endpoint%>:</b> ' + esc(data.server_endpoint));
+		if (data.server_network)
+			head.push('<b><%:VPN network%>:</b> ' + esc(data.server_network));
+		if (data.status_updated)
+			head.push('<b><%:Status updated%>:</b> ' + esc(data.status_updated));
+		summary.innerHTML = head.join(' &nbsp;|&nbsp; ');
+
+		tbody.innerHTML = '';
+
+		for (var i = 0; i < clients.length; i++) {
+			var c = clients[i];
+			var vpn = [];
+			if (c.virtual_address)
+				vpn.push(esc(c.virtual_address));
+			if (c.virtual_address6)
+				vpn.push(esc(c.virtual_address6));
+
+			var real = c.real_ip || c.real_address || '';
+			if (c.real_ip && c.real_port) {
+				if (real.indexOf(':') !== -1 && real.charAt(0) !== '[')
+					real = '[' + real + ']';
+				real += ':' + c.real_port;
+			}
+
+			var user = c.username || c.common_name || '-';
+			var cn = c.common_name || '';
+
+			var tr = document.createElement('tr');
+			tr.innerHTML =
+				'<td>' + (i + 1) + '</td>' +
+				'<td><b>' + esc(user) + '</b>' +
+					(cn && cn !== user
+						? '<br><small class="ovpn-conn-muted">' + esc(cn) + '</small>'
+						: '') +
+				'</td>' +
+				'<td>' + (vpn.length ? vpn.join('<br>') : '-') + '</td>' +
+				'<td>' + esc(real || '-') + '</td>' +
+				'<td>' + fmtBytes(c.bytes_received) + '</td>' +
+				'<td>' + fmtBytes(c.bytes_sent) + '</td>' +
+				'<td>' + esc(c.connected_since || '-') + '</td>' +
+				'<td>' + (c.connected_seconds != null ? fmtDuration(c.connected_seconds) : '-') + '</td>' +
+				'<td>' + esc(c.cipher || '-') + '</td>';
+			tbody.appendChild(tr);
+		}
+
+		table.style.display = clients.length ? '' : 'none';
+		empty.style.display = clients.length ? 'none' : '';
+
+		var notes = [];
+		if (!data.server_running) {
+			notes.push('<span class="ovpn-conn-bad"><%:OpenVPN server is not running.%></span>');
+		} else if (!data.status_available) {
+			notes.push('<span class="ovpn-conn-warn"><%:Status file not found. Check the status option in the server configuration.%></span>');
+		} else if (data.status_age != null && data.status_age > 180) {
+			notes.push('<span class="ovpn-conn-warn"><%:Status file has not been updated for%> ' + fmtDuration(data.status_age) + '.</span>');
+		}
+		if (data.status_file)
+			notes.push('<span class="ovpn-conn-muted"><%:Status file%>: ' + esc(data.status_file) + '</span>');
+		note.innerHTML = notes.join(' &nbsp;|&nbsp; ');
+	}
+);
+//]]></script>
+
+<%+footer%>

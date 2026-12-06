@@ -196,6 +196,11 @@ script_security:value("2")
 script_security:value("3")
 script_security.description = translate("Default 3, leave it empty to disable")
 
+client_connect = s:taboption("basic",Value,"client_connect", translate("client_connect"))
+client_connect.datatype = "string"
+client_connect.default = "/etc/openvpn/server/connect_script.sh"
+client_connect.description = translate("Client connect script. Used to assign a static IP from the third column of the password file.")
+
 duplicate_cn = s:taboption("basic",Flag,"duplicate_cn", translate("duplicate_cn"))
 duplicate_cn.description = translate("This option allows multiple clients to connect using the same certificate and key and assign different IP addresses")
 client_to_client = s:taboption("basic",Flag,"client_to_client", translate("client-to-client"))
@@ -235,18 +240,38 @@ o.write = function(self, section, value)
 	NXFS.writefile(conf, value:gsub("\r\n", "\n"))
 end
 
-s:tab("passwordfile",  translate("User and password"))
+s:tab("passwordfile",  translate("Users and Passwords"))
 local pass = "/etc/openvpn/server/psw-file"
 local NXFS = require "nixio.fs"
-o = s:taboption("passwordfile", TextValue, "pass")
-o.description = translate("Each line contains a pair of user and password, separated by a space")
-o.rows = 13
-o.wrap = "off"
+o = s:taboption("passwordfile", DummyValue, "_users_summary")
+o.title = translate("Accounts")
+o.rawhtml = true
 o.cfgvalue = function(self, section)
-	return NXFS.readfile(pass) or ""
-end
-o.write = function(self, section, value)
-	NXFS.writefile(pass, value:gsub("\r\n", "\n"))
+	local data = NXFS.readfile(pass) or ""
+	local rows = {}
+	for line in data:gmatch("[^\r\n]+") do
+		if not line:match("^%s*[;#]") then
+			local u, p, ip = line:match("^(%S+)%s+(%S+)%s*(%S*)")
+			if u then
+				rows[#rows + 1] = "<tr><td>" .. luci.util.pcdata(u) .. "</td><td>" ..
+					(p and "********" or "-") .. "</td><td>" ..
+					((ip and ip ~= "") and luci.util.pcdata(ip) or "-") .. "</td></tr>"
+			end
+		end
+	end
+
+	local link = luci.dispatcher.build_url("admin", "services", "openvpn-server", "users")
+	local html = "<p>" .. translate("Passwords are managed on the dedicated account page.") .. "</p>"
+	if #rows > 0 then
+		html = html .. "<table class=\"table\"><tr><th>" .. translate("Username") ..
+			"</th><th>" .. translate("Password") .. "</th><th>" .. translate("Static IP") ..
+			"</th></tr>" .. table.concat(rows) .. "</table>"
+	else
+		html = html .. "<p><em>" .. translate("No accounts yet.") .. "</em></p>"
+	end
+	html = html .. "<p><a class=\"btn cbi-button cbi-button-action\" href=\"" .. link .. "\">" ..
+		translate("Manage Users") .. "</a></p>"
+	return html
 end
 
 s:tab("checkpsw",  translate("Authentication script"))
@@ -261,6 +286,19 @@ o.cfgvalue = function(self, section)
 end
 o.write = function(self, section, value)
 	NXFS.writefile(checkpswconf, value:gsub("\r\n", "\n"))
+end
+
+s:tab("connect_script",  translate("Connect script"))
+local connect_scriptconf = "/etc/openvpn/server/connect_script.sh"
+o = s:taboption("connect_script", TextValue, "connect_scriptconf")
+o.description = translate("Runs when a client connects and writes the static IP from the password file into ifconfig-push.")
+o.rows = 20
+o.wrap = "off"
+o.cfgvalue = function(self, section)
+	return NXFS.readfile(connect_scriptconf) or ""
+end
+o.write = function(self, section, value)
+	NXFS.writefile(connect_scriptconf, value:gsub("\r\n", "\n"))
 end
 
 local pid = luci.util.exec("/usr/bin/pgrep openvpn")

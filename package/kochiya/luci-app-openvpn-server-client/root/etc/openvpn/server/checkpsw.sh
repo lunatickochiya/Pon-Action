@@ -1,34 +1,24 @@
 #!/bin/sh
-###########################################################
-# checkpsw.sh (C) 2004 Mathias Sundman 
-#
-# This script will authenticate OpenVPN users against
-# a plain text file. The passfile should simply contain
-# one row per user with the username first followed by
-# one or more space(s) or tab(s) and then the password.
 
+# 配置路径
 PASSFILE="/etc/openvpn/server/psw-file"
 LOG_FILE="/etc/openvpn/openvpn-password.log"
-TIME_STAMP=`date "+%Y-%m-%d %T"`
+TIME_STAMP=$(date "+%Y-%m-%d %T")
 
-###########################################################
-
-if [ ! -r "${PASSFILE}" ]; then
-  echo "${TIME_STAMP}: Could not open password file \"${PASSFILE}\" for reading." >> ${LOG_FILE}
-  exit 1
+# 1. 检查环境变量是否存在
+if [ -z "$username" ] || [ -z "$password" ]; then
+    echo "${TIME_STAMP}: [AUTH] 错误: 未接收到用户名或密码" >> ${LOG_FILE}
+    exit 1
 fi
 
-CORRECT_PASSWORD=`awk '!/^;/&&!/^#/&&$1=="'${username}'"{print $2;exit}' ${PASSFILE}`
+# 2. 从密码文件中提取该用户的正确密码 (第2列)
+CORRECT_PASSWORD=$(awk -v u="$username" '!/^;/&&!/^#/&&$1==u{print $2;exit}' ${PASSFILE})
 
-if [ "${CORRECT_PASSWORD}" = "" ]; then
-  echo "${TIME_STAMP}: User does not exist: username=\"${username}\", password=\"${password}\"." >> ${LOG_FILE}
-  exit 1
+# 3. 比对密码
+if [ -n "$CORRECT_PASSWORD" ] && [ "$password" = "$CORRECT_PASSWORD" ]; then
+    echo "${TIME_STAMP}: [AUTH] 成功: 用户=$username" >> ${LOG_FILE}
+    exit 0
 fi
 
-if [ "${password}" = "${CORRECT_PASSWORD}" ]; then
-  echo "${TIME_STAMP}: Successful authentication: username=\"${username}\"." >> ${LOG_FILE}
-  exit 0
-fi
-
-echo "${TIME_STAMP}: Incorrect password: username=\"${username}\", password=\"${password}\"." >> ${LOG_FILE}
+echo "${TIME_STAMP}: [AUTH] 失败: 用户=$username" >> ${LOG_FILE}
 exit 1

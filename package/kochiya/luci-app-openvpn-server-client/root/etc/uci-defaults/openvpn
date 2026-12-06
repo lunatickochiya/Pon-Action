@@ -24,6 +24,7 @@ if ! uci -q get openvpn.myvpn >/dev/null; then
 		set openvpn.myvpn.ddns='myserver.f3322.net'
 		set openvpn.myvpn.auth_user_pass_verify='/etc/openvpn/server/checkpsw.sh via-env'
 		set openvpn.myvpn.script_security='3'
+		set openvpn.myvpn.client_connect='/etc/openvpn/server/connect_script.sh'
 		add_list openvpn.myvpn.push='route 192.168.9.0 255.255.255.0'
 		add_list openvpn.myvpn.push='comp-lzo adaptive'
 		add_list openvpn.myvpn.push='redirect-gateway def1 bypass-dhcp'
@@ -106,7 +107,10 @@ uci -q batch <<-EOF >/dev/null
 	commit firewall
 EOF
 
-chmod 0777 /etc/openvpn/server/checkpsw.sh
+chmod 0755 /etc/openvpn/server/checkpsw.sh
+chmod 0755 /etc/openvpn/server/connect_script.sh
+chmod 0600 /etc/openvpn/server/psw-file
+chmod 0755 /usr/libexec/openvpn-log-clean
 
 rm -f /tmp/luci-indexcache
 exit 0
