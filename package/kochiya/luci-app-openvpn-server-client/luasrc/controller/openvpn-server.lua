@@ -686,7 +686,7 @@ local function firewall_kick(ip, port)
 		return false, "invalid client address"
 	end
 
-	local ok = luci.sys.call("/usr/libexec/openvpn-client-kick " .. ip .. " " .. port) == 0
+	local ok = luci.sys.call("/usr/libexec/openvpn/client-kick " .. ip .. " " .. port) == 0
 	return ok, ok and "firewall" or "firewall kick failed"
 end
 

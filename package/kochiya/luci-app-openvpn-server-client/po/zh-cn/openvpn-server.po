@@ -61,8 +61,8 @@ msgstr "登陆日志"
 msgid "user password verify"
 msgstr "帐号密码验证"
 
-msgid "Default: /etc/openvpn/server/checkpsw.sh via-env, leave it empty to disable"
-msgstr "默认设置:/etc/openvpn/server/checkpsw.sh via-env,留空禁用"
+msgid "Default: /usr/libexec/openvpn/checkpsw.sh via-env, leave it empty to disable"
+msgstr "默认设置:/usr/libexec/openvpn/checkpsw.sh via-env,留空禁用"
 
 msgid "script_security: to use with user and password"
 msgstr "script_security配合帐号密码验证使用"

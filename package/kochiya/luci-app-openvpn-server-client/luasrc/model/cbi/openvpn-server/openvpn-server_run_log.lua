@@ -18,7 +18,7 @@ local conffile      = "/var/openvpn.log"
 local conffile_pass = "/etc/openvpn/openvpn-password.log"
 local clean_conf    = "/etc/openvpn/log-clean.settings"
 local clean_last    = "/etc/openvpn/log-clean.last"
-local clean_bin     = "/usr/libexec/openvpn-log-clean"
+local clean_bin     = "/usr/libexec/openvpn/log-clean"
 
 f = SimpleForm("logview", translate("OpenVPN Logs"), translate("Runtime log and optional scheduled cleanup."))
 
