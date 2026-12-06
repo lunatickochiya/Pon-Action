@@ -679,15 +679,15 @@ local function valid_port(port)
 	return n and n >= 1 and n <= 65535
 end
 
--- 无 management 支持的 OpenVPN 构建（当前固件）用 nftables 临时断连：
+-- 无 management 支持的 OpenVPN 构建用 nftables/iptables 临时断连：
 -- 按客户端真实 IP/源端口 reject/drop 30 秒，客户端会断线重连。
-local function nft_kick(ip, port)
+local function firewall_kick(ip, port)
 	if not valid_ipv4(ip) or not valid_port(port) then
 		return false, "invalid client address"
 	end
 
 	local ok = luci.sys.call("/usr/libexec/openvpn-client-kick " .. ip .. " " .. port) == 0
-	return ok, ok and "nftables" or "nftables kick failed"
+	return ok, ok and "firewall" or "firewall kick failed"
 end
 
 local function kick_one(cn, ip, port)
@@ -701,7 +701,7 @@ local function kick_one(cn, ip, port)
 		end
 	end
 
-	return nft_kick(ip, port)
+	return firewall_kick(ip, port)
 end
 
 local function redirect_connections(msg)
@@ -843,8 +843,11 @@ function act_status()
 	e.banned          = banned_list
 	e.banned_count    = #banned_list
 	e.mgmt_configured = ((uci:get("openvpn", "myvpn", "management") or "") ~= "")
-	e.nft_available   = luci.sys.call("command -v nft >/dev/null 2>&1") == 0
-	e.kick_method     = e.mgmt_configured and "management" or (e.nft_available and "nftables" or "none")
+	e.nft_available      = luci.sys.call("command -v nft >/dev/null 2>&1") == 0
+	e.iptables_available = luci.sys.call("command -v iptables >/dev/null 2>&1") == 0
+	e.kick_method        = e.mgmt_configured and "management" or
+		(e.nft_available and "nftables" or
+			(e.iptables_available and "iptables" or "none"))
 	for _, c in ipairs(e.clients) do
 		c.banned = (banned_set[c.common_name] or banned_set[c.username]) and true or false
 	end

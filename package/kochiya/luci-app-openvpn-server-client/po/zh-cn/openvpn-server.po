@@ -638,3 +638,15 @@ msgstr "踢出通过 nftables 重置客户端连接；客户端列表最多可�
 
 msgid "Optional. Only enable on OpenVPN builds with management support; leave empty to use nftables kick."
 msgstr "可选。仅在 OpenVPN 构建支持 management 时启用；留空则使用 nftables 踢出。"
+
+msgid "iptables"
+msgstr "iptables"
+
+msgid "Kick failed. Check the management/iptables/nftables setup."
+msgstr "踢出失败，请检查 management/iptables/nftables 配置。"
+
+msgid "No kick method available. Enable OpenVPN management or use nftables/iptables support."
+msgstr "没有可用的踢出方式，请启用 OpenVPN management 或使用 nftables/iptables。"
+
+msgid "Kick uses iptables to reset the client connection; the client list may take up to 60 seconds to clear."
+msgstr "踢出通过 iptables 重置客户端连接；客户端列表最多可能需要 60 秒才会清除。"

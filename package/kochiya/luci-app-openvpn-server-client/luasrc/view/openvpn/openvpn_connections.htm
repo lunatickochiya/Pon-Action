@@ -167,7 +167,7 @@ XHR.poll(5, '<%=url([[admin]], [[services]], [[openvpn-server]], [[status]])%>',
 			ban_saved: '<%:Added to the ban list, but kick failed. Check the management interface.%>',
 			unban_ok:  '<%:Unbanned.%>',
 			bad:       '<%:Invalid request.%>',
-			kick_error:'<%:Kick failed. Check the management/nftables setup.%>',
+			kick_error:'<%:Kick failed. Check the management/iptables/nftables setup.%>',
 			mgmt_error:'<%:Management command failed.%>'
 		};
 		var search = new URLSearchParams(window.location.search);
@@ -196,7 +196,9 @@ XHR.poll(5, '<%=url([[admin]], [[services]], [[openvpn-server]], [[status]])%>',
 		var kickMethod = data.kick_method || 'none';
 		var kickText = kickMethod === 'management'
 			? '<%:management%>'
-			: (kickMethod === 'nftables' ? '<%:nftables%>' : '<%:unavailable%>');
+			: (kickMethod === 'nftables'
+				? '<%:nftables%>'
+				: (kickMethod === 'iptables' ? '<%:iptables%>' : '<%:unavailable%>'));
 		head.push('<b><%:Kick method%>:</b> ' + kickText);
 		if (data.server_endpoint)
 			head.push('<b><%:Server endpoint%>:</b> ' + esc(data.server_endpoint));
@@ -310,9 +312,11 @@ XHR.poll(5, '<%=url([[admin]], [[services]], [[openvpn-server]], [[status]])%>',
 			notes.push('<span class="ovpn-conn-warn"><%:Status file has not been updated for%> ' + fmtDuration(data.status_age) + '.</span>');
 		}
 		if (data.kick_method === 'none') {
-			notes.push('<span class="ovpn-conn-bad"><%:No kick method available. Enable OpenVPN management or install nftables support.%></span>');
+			notes.push('<span class="ovpn-conn-bad"><%:No kick method available. Enable OpenVPN management or use nftables/iptables support.%></span>');
 		} else if (data.kick_method === 'nftables') {
 			notes.push('<span class="ovpn-conn-muted"><%:Kick uses nftables to reset the client connection; the client list may take up to 60 seconds to clear.%></span>');
+		} else if (data.kick_method === 'iptables') {
+			notes.push('<span class="ovpn-conn-muted"><%:Kick uses iptables to reset the client connection; the client list may take up to 60 seconds to clear.%></span>');
 		}
 		if (data.status_file)
 			notes.push('<span class="ovpn-conn-muted"><%:Status file%>: ' + esc(data.status_file) + '</span>');
