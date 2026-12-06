@@ -236,6 +236,11 @@ jobs:
         rm -rf feeds/telephony.index
         ./scripts/feeds update telephony
         ./scripts/feeds install -a
+        # 本地 package/kochiya/coremark 带 /etc/coremark.sh 和 CpuMark 写入，
+        # feeds/packages 的同名 coremark 会覆盖它，这里移除 feed 版本。
+        ./scripts/feeds uninstall coremark || true
+        rm -rf feeds/packages/utils/coremark
+        make defconfig
         cd ../
         echo "status=success" >> $GITHUB_OUTPUT
 
