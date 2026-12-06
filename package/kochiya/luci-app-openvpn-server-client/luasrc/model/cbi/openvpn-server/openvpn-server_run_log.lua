@@ -16,7 +16,7 @@ local sys = require "luci.sys"
 
 local conffile      = "/var/openvpn.log"
 local conffile_pass = "/etc/openvpn/openvpn-password.log"
-local clean_conf    = "/etc/openvpn/log-clean.conf"
+local clean_conf    = "/etc/openvpn/log-clean.settings"
 local clean_last    = "/etc/openvpn/log-clean.last"
 local clean_bin     = "/usr/libexec/openvpn-log-clean"
 
@@ -125,14 +125,6 @@ function log_size.cfgvalue(self, section)
 	end
 	return string.format("OpenVPN: %.1f KB | Login: %.1f KB",
 		size("/tmp/openvpn.log") / 1024, size(conffile_pass) / 1024)
-end
-
-local clear_btn = f:field(Button, "clear_pass_log", translate("Clear login log"))
-clear_btn.inputstyle = "remove"
-clear_btn.description = translate("Clear the login log shown above.")
-
-function clear_btn.write(self, section)
-	fs.writefile(conffile_pass, "")
 end
 
 t4 = f:field(TextValue, "ifconfig_tun")

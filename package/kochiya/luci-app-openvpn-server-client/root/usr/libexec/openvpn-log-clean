@@ -3,7 +3,7 @@
 # The system logread ring buffer cannot be cleared for only OpenVPN,
 # so this script only touches the OpenVPN log files.
 
-CONF="/etc/openvpn/log-clean.conf"
+CONF="/etc/openvpn/log-clean.settings"
 STATE="/etc/openvpn/log-clean.last"
 PASSLOG="/etc/openvpn/openvpn-password.log"
 DEFAULT_LOG="/tmp/openvpn.log"

@@ -545,3 +545,96 @@ msgstr "未找到 tun 接口"
 
 msgid "All tun Interfaces Configuration"
 msgstr "所有 tun 接口配置"
+
+msgid "Clients sharing the same Common Name are kicked together."
+msgstr "同一 Common Name 的多个客户端会被一起踢出。"
+
+msgid "Total"
+msgstr "总流量"
+
+msgid "Last active"
+msgstr "最后活动"
+
+msgid "Actions"
+msgstr "操作"
+
+msgid "Banned"
+msgstr "已禁止"
+
+msgid "Management interface"
+msgstr "管理接口"
+
+msgid "Configured"
+msgstr "已配置"
+
+msgid "Not configured"
+msgstr "未配置"
+
+msgid "Kicked the client."
+msgstr "已踢出客户端。"
+
+msgid "Banned and kicked the client."
+msgstr "已禁止并踢出客户端。"
+
+msgid "Added to the ban list, but kick failed. Check the management interface."
+msgstr "已加入禁止列表，但踢出失败，请检查 management 接口。"
+
+msgid "Unbanned."
+msgstr "已解禁。"
+
+msgid "Invalid request."
+msgstr "请求参数错误。"
+
+msgid "Management command failed."
+msgstr "management 命令执行失败。"
+
+msgid "Kick this client?"
+msgstr "确定踢出这个客户端？"
+
+msgid "Ban this client and kick it?"
+msgstr "确定禁止这个客户端并踢出？"
+
+msgid "Kick"
+msgstr "踢出"
+
+msgid "Ban"
+msgstr "禁止"
+
+msgid "Unban"
+msgstr "解禁"
+
+msgid "Banned clients"
+msgstr "已禁止客户端"
+
+msgid "ago"
+msgstr "前"
+
+msgid "Management interface is not configured; kick/ban will not work until it is enabled and OpenVPN is restarted."
+msgstr "未配置管理接口；启用并重启 OpenVPN 后踢出/禁止功能才会生效。"
+
+msgid "Local management interface used by the connection page for kick/ban. Keep it on 127.0.0.1."
+msgstr "连接页踢出/禁止功能使用的本地管理接口，请保持 127.0.0.1。"
+
+msgid "Kick method"
+msgstr "踢出方式"
+
+msgid "management"
+msgstr "management"
+
+msgid "nftables"
+msgstr "nftables"
+
+msgid "unavailable"
+msgstr "不可用"
+
+msgid "Kick failed. Check the management/nftables setup."
+msgstr "踢出失败，请检查 management/nftables 配置。"
+
+msgid "No kick method available. Enable OpenVPN management or install nftables support."
+msgstr "没有可用的踢出方式，请启用 OpenVPN management 或安装 nftables 支持。"
+
+msgid "Kick uses nftables to reset the client connection; the client list may take up to 60 seconds to clear."
+msgstr "踢出通过 nftables 重置客户端连接；客户端列表最多可能需要 60 秒才会清除。"
+
+msgid "Optional. Only enable on OpenVPN builds with management support; leave empty to use nftables kick."
+msgstr "可选。仅在 OpenVPN 构建支持 management 时启用；留空则使用 nftables 踢出。"

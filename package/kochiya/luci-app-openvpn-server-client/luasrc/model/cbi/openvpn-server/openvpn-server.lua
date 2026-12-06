@@ -17,6 +17,14 @@ $Id$
 local uci = require "luci.model.uci".cursor()
 local sys = require "luci.sys"
 
+-- Management 密码文件：仅在配置了 management 选项时生成（当前固件的 OpenVPN 可能未编译该功能）。
+local mgmt_pass = "/etc/openvpn/server/management.pass"
+local mgmt_fs = require "nixio.fs"
+local mgmt_opt = uci:get("openvpn", "myvpn", "management")
+if mgmt_opt and mgmt_opt ~= "" and not mgmt_fs.access(mgmt_pass) then
+	sys.call("dd if=/dev/urandom bs=32 count=1 2>/dev/null | md5sum | awk '{print $1}' > " .. mgmt_pass .. " 2>/dev/null; chmod 600 " .. mgmt_pass)
+end
+
 local function get_openvpn_info()
     local version_str = sys.exec("openvpn --version 2>/dev/null | head -n1")
     local full_output = sys.exec("openvpn --version 2>/dev/null")
@@ -201,6 +209,12 @@ client_connect.datatype = "string"
 client_connect.default = "/etc/openvpn/server/connect_script.sh"
 client_connect.description = translate("Client connect script. Used to assign a static IP from the third column of the password file.")
 
+management = s:taboption("basic",Value,"management", translate("Management interface"))
+management.datatype = "string"
+management.default = ""
+management.rmempty = true
+management.description = translate("Optional. Only enable on OpenVPN builds with management support; leave empty to use nftables kick.")
+
 duplicate_cn = s:taboption("basic",Flag,"duplicate_cn", translate("duplicate_cn"))
 duplicate_cn.description = translate("This option allows multiple clients to connect using the same certificate and key and assign different IP addresses")
 client_to_client = s:taboption("basic",Flag,"client_to_client", translate("client-to-client"))
@@ -238,40 +252,6 @@ o.cfgvalue = function(self, section)
 end
 o.write = function(self, section, value)
 	NXFS.writefile(conf, value:gsub("\r\n", "\n"))
-end
-
-s:tab("passwordfile",  translate("Users and Passwords"))
-local pass = "/etc/openvpn/server/psw-file"
-local NXFS = require "nixio.fs"
-o = s:taboption("passwordfile", DummyValue, "_users_summary")
-o.title = translate("Accounts")
-o.rawhtml = true
-o.cfgvalue = function(self, section)
-	local data = NXFS.readfile(pass) or ""
-	local rows = {}
-	for line in data:gmatch("[^\r\n]+") do
-		if not line:match("^%s*[;#]") then
-			local u, p, ip = line:match("^(%S+)%s+(%S+)%s*(%S*)")
-			if u then
-				rows[#rows + 1] = "<tr><td>" .. luci.util.pcdata(u) .. "</td><td>" ..
-					(p and "********" or "-") .. "</td><td>" ..
-					((ip and ip ~= "") and luci.util.pcdata(ip) or "-") .. "</td></tr>"
-			end
-		end
-	end
-
-	local link = luci.dispatcher.build_url("admin", "services", "openvpn-server", "users")
-	local html = "<p>" .. translate("Passwords are managed on the dedicated account page.") .. "</p>"
-	if #rows > 0 then
-		html = html .. "<table class=\"table\"><tr><th>" .. translate("Username") ..
-			"</th><th>" .. translate("Password") .. "</th><th>" .. translate("Static IP") ..
-			"</th></tr>" .. table.concat(rows) .. "</table>"
-	else
-		html = html .. "<p><em>" .. translate("No accounts yet.") .. "</em></p>"
-	end
-	html = html .. "<p><a class=\"btn cbi-button cbi-button-action\" href=\"" .. link .. "\">" ..
-		translate("Manage Users") .. "</a></p>"
-	return html
 end
 
 s:tab("checkpsw",  translate("Authentication script"))

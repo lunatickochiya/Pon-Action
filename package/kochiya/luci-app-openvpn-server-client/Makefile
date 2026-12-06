@@ -6,11 +6,11 @@
 include $(TOPDIR)/rules.mk
 
 LUCI_TITLE:=LuCI support for OpenVPN Server
-LUCI_DEPENDS:=+openvpn-openssl +openvpn-easy-rsa
+LUCI_DEPENDS:=+openvpn-openssl +openvpn-easy-rsa +nftables-json
 LUCI_PKGARCH:=all
 PKG_NAME:=luci-app-openvpn-server-client
 PKG_VERSION:=6.0
-PKG_RELEASE:=8
+PKG_RELEASE:=9
 MAINTAINER:=lunatickochiya <125438787@qq.com>
 
 include $(TOPDIR)/feeds/luci/luci.mk

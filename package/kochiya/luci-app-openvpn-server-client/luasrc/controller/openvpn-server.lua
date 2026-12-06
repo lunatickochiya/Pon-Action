@@ -31,6 +31,9 @@ function index()
 	entry({"admin", "services", "openvpn-server","status"},call("act_status")).leaf=true
 	entry({"admin", "services", "openvpn-server","users_add"},call("add_user")).leaf=true
 	entry({"admin", "services", "openvpn-server","users_delete"},call("delete_user")).leaf=true
+	entry({"admin", "services", "openvpn-server","connections_kick"},call("kick_client")).leaf=true
+	entry({"admin", "services", "openvpn-server","connections_ban"},call("ban_client")).leaf=true
+	entry({"admin", "services", "openvpn-server","connections_unban"},call("unban_client")).leaf=true
 end
 
 -- 内核是否提供 DCO (需要 ovpn.ko)
@@ -200,7 +203,7 @@ local function add_client(result, cn, real, v4, v6, rx, tx, since, epoch, userna
 
 	local ip, port, clean = parse_real_address(real)
 
-	result.clients[#result.clients + 1] = {
+	local client = {
 		common_name = cn,
 		username = (username ~= "" and username ~= "UNDEF") and username or cn,
 		virtual_address = v4,
@@ -215,7 +218,14 @@ local function add_client(result, cn, real, v4, v6, rx, tx, since, epoch, userna
 		connected_since = since,
 		connected_since_epoch = epoch,
 		cipher = cipher,
+		client_id = "",
+		peer_id = "",
+		last_ref = "",
+		last_ref_epoch = nil,
 	}
+
+	result.clients[#result.clients + 1] = client
+	return client
 end
 
 local function parse_status_v1(lines, result)
@@ -257,6 +267,8 @@ local function parse_status_v1(lines, result)
 	local epoch_idx = col["Connected Since (time_t)"]
 	local user_idx = col["Username"]
 	local cipher_idx = col["Data Channel Cipher"]
+	local client_id_idx = col["Client ID"]
+	local peer_id_idx = col["Peer ID"]
 
 	local routes = {}
 	local in_clients = true
@@ -276,8 +288,9 @@ local function parse_status_v1(lines, result)
 			local virtual = trim(f[1])
 			local cn = trim(f[2])
 			local real = trim(f[3])
+			local last = trim(f[4])
 			if virtual ~= "" and virtual ~= "Virtual Address" and cn ~= "" and real ~= "" then
-				routes[#routes + 1] = { virtual = virtual, cn = cn, real = real }
+				routes[#routes + 1] = { virtual = virtual, cn = cn, real = real, last = last }
 			end
 		elseif in_clients then
 			local f = csv_split(line)
@@ -292,12 +305,17 @@ local function parse_status_v1(lines, result)
 				local epoch = epoch_idx and parse_epoch(f[epoch_idx], since) or parse_time(since)
 				local username = user_idx and f[user_idx] or ""
 				local cipher = cipher_idx and f[cipher_idx] or ""
-				add_client(result, cn, real, v4, v6, rx, tx, since, epoch, username, cipher)
+				local client = add_client(result, cn, real, v4, v6, rx, tx, since, epoch, username, cipher)
+				if client then
+					client.client_id = client_id_idx and trim(f[client_id_idx]) or ""
+					client.peer_id = peer_id_idx and trim(f[peer_id_idx]) or ""
+				end
 			end
 		end
 	end
 
 	local by_key4, by_key6, by_cn4, by_cn6 = {}, {}, {}, {}
+	local last_by_key, last_by_cn = {}, {}
 	for _, r in ipairs(routes) do
 		local key = r.cn .. "\0" .. normalize_real(r.real)
 		if r.virtual:find(":", 1, true) then
@@ -311,6 +329,12 @@ local function parse_status_v1(lines, result)
 				by_cn4[r.cn] = r.virtual
 			end
 		end
+		if r.last and r.last ~= "" then
+			last_by_key[key] = r.last
+			if not last_by_cn[r.cn] then
+				last_by_cn[r.cn] = r.last
+			end
+		end
 	end
 
 	for _, c in ipairs(result.clients) do
@@ -321,6 +345,8 @@ local function parse_status_v1(lines, result)
 		if c.virtual_address6 == "" then
 			c.virtual_address6 = by_key6[key] or by_cn6[c.common_name] or ""
 		end
+		c.last_ref = last_by_key[key] or last_by_cn[c.common_name] or ""
+		c.last_ref_epoch = parse_time(c.last_ref)
 	end
 end
 
@@ -365,7 +391,11 @@ local function parse_status_v2(lines, result)
 						parse_epoch(f[col["Connected Since (time_t)"]], since) or parse_time(since)
 					local username = col["Username"] and f[col["Username"]] or ""
 					local cipher = col["Data Channel Cipher"] and f[col["Data Channel Cipher"]] or ""
-					add_client(result, cn, real, v4, v6, rx, tx, since, epoch, username, cipher)
+					local client = add_client(result, cn, real, v4, v6, rx, tx, since, epoch, username, cipher)
+					if client then
+						client.client_id = col["Client ID"] and trim(f[col["Client ID"]]) or ""
+						client.peer_id = col["Peer ID"] and trim(f[col["Peer ID"]]) or ""
+					end
 				end
 			end
 		elseif line:match("^HEADER,ROUTING_TABLE,") then
@@ -379,13 +409,15 @@ local function parse_status_v2(lines, result)
 			local virtual = trim(f[route_col["Virtual Address"] or 2])
 			local cn = trim(f[route_col["Common Name"] or 3])
 			local real = trim(f[route_col["Real Address"] or 4])
+			local last = trim(f[route_col["Last Ref"] or 5])
 			if virtual ~= "" and cn ~= "" and real ~= "" then
-				routes[#routes + 1] = { virtual = virtual, cn = cn, real = real }
+				routes[#routes + 1] = { virtual = virtual, cn = cn, real = real, last = last }
 			end
 		end
 	end
 
 	local by_key4, by_key6, by_cn4, by_cn6 = {}, {}, {}, {}
+	local last_by_key, last_by_cn = {}, {}
 	for _, r in ipairs(routes) do
 		local key = r.cn .. "\0" .. normalize_real(r.real)
 		if r.virtual:find(":", 1, true) then
@@ -399,6 +431,12 @@ local function parse_status_v2(lines, result)
 				by_cn4[r.cn] = r.virtual
 			end
 		end
+		if r.last and r.last ~= "" then
+			last_by_key[key] = r.last
+			if not last_by_cn[r.cn] then
+				last_by_cn[r.cn] = r.last
+			end
+		end
 	end
 
 	for _, c in ipairs(result.clients) do
@@ -409,6 +447,8 @@ local function parse_status_v2(lines, result)
 		if c.virtual_address6 == "" then
 			c.virtual_address6 = by_key6[key] or by_cn6[c.common_name] or ""
 		end
+		c.last_ref = last_by_key[key] or last_by_cn[c.common_name] or ""
+		c.last_ref_epoch = parse_time(c.last_ref)
 	end
 end
 
@@ -456,6 +496,10 @@ local function parse_status(content)
 	for _, c in ipairs(result.clients) do
 		if c.connected_since_epoch then
 			c.connected_seconds = math.max(0, now - c.connected_since_epoch)
+		end
+		c.bytes_total = (c.bytes_received or 0) + (c.bytes_sent or 0)
+		if c.last_ref_epoch then
+			c.last_active_seconds = math.max(0, now - c.last_ref_epoch)
 		end
 	end
 
@@ -534,6 +578,183 @@ local function write_psw_file()
 
 	fs.writefile(PSW_FILE, content)
 	luci.sys.call("chmod 600 " .. PSW_FILE .. " >/dev/null 2>&1")
+end
+
+local BAN_FILE = "/etc/openvpn/server/banned-users"
+
+local function read_bans()
+	local data = fs.readfile(BAN_FILE) or ""
+	local list, set = {}, {}
+
+	for line in data:gmatch("[^\r\n]+") do
+		line = trim(line)
+		if line ~= "" and not line:match("^[#;]") and not set[line] then
+			set[line] = true
+			list[#list + 1] = line
+		end
+	end
+
+	table.sort(list)
+	return list, set
+end
+
+local function write_bans(set)
+	local list = {}
+	for name in pairs(set) do
+		list[#list + 1] = name
+	end
+	table.sort(list)
+
+	local content = table.concat(list, "\n")
+	if #list > 0 then
+		content = content .. "\n"
+	end
+
+	fs.writefile(BAN_FILE, content)
+	luci.sys.call("chmod 600 " .. BAN_FILE .. " >/dev/null 2>&1")
+end
+
+local function valid_cn(cn)
+	return type(cn) == "string" and #cn > 0 and #cn <= 128 and
+		cn:match("^[%w%._%-]+$") ~= nil
+end
+
+-- 通过本地 management 接口执行 client-kill。
+-- 只允许 127.0.0.1/localhost，避免把控制接口暴露到网络。
+local function management_kick(cn)
+	if not valid_cn(cn) then
+		return false, "invalid client name"
+	end
+
+	local uci = require("luci.model.uci").cursor()
+	local mgmt = uci:get("openvpn", "myvpn", "management") or ""
+	local ip, port, pwfile = mgmt:match("^(%S+)%s+(%d+)%s*(%S*)")
+
+	if not ip or not port or (ip ~= "127.0.0.1" and ip ~= "localhost") then
+		return false, "management interface is not configured on localhost"
+	end
+
+	local pass = ""
+	if pwfile and pwfile ~= "" then
+		pass = trim(fs.readfile(pwfile) or "")
+	end
+	if pass ~= "" and not pass:match("^[%w%+/=]+$") then
+		return false, "invalid management password file"
+	end
+
+	local tmp = "/tmp/openvpn-mgmt-" .. tostring(os.time()) ..
+		"-" .. tostring(math.random(100000, 999999))
+	local f = io.open(tmp, "w")
+	if not f then
+		return false, "cannot create temporary script"
+	end
+
+	f:write("#!/bin/sh\n")
+	if pass ~= "" then
+		f:write("printf '%s\\n' '" .. pass .. "'\n")
+	end
+	f:write("sleep 1\n")
+	f:write("printf 'client-kill " .. cn .. "\\n'\n")
+	f:write("sleep 1\n")
+	f:write("printf 'quit\\n'\n")
+	f:close()
+	luci.sys.call("chmod 600 " .. tmp .. " >/dev/null 2>&1")
+
+	local cmd = "timeout 6 sh -c 'sh " .. tmp .. " | nc " .. ip .. " " .. port .. " 2>&1'"
+	local out = luci.sys.exec(cmd)
+	os.remove(tmp)
+
+	if out and (out:find("SUCCESS", 1, true) or out:find("succeeded", 1, true)) then
+		return true, out
+	end
+	return false, out or ""
+end
+
+local function valid_ipv4(ip)
+	return type(ip) == "string" and ip:match("^%d+%.%d+%.%d+%.%d+$") ~= nil
+end
+
+local function valid_port(port)
+	local n = tonumber(port)
+	return n and n >= 1 and n <= 65535
+end
+
+-- 无 management 支持的 OpenVPN 构建（当前固件）用 nftables 临时断连：
+-- 按客户端真实 IP/源端口 reject/drop 30 秒，客户端会断线重连。
+local function nft_kick(ip, port)
+	if not valid_ipv4(ip) or not valid_port(port) then
+		return false, "invalid client address"
+	end
+
+	local ok = luci.sys.call("/usr/libexec/openvpn-client-kick " .. ip .. " " .. port) == 0
+	return ok, ok and "nftables" or "nftables kick failed"
+end
+
+local function kick_one(cn, ip, port)
+	local uci = require("luci.model.uci").cursor()
+	local mgmt = uci:get("openvpn", "myvpn", "management") or ""
+
+	if mgmt ~= "" then
+		local ok = management_kick(cn)
+		if ok then
+			return true, "management"
+		end
+	end
+
+	return nft_kick(ip, port)
+end
+
+local function redirect_connections(msg)
+	local url = luci.dispatcher.build_url("admin", "services", "openvpn-server", "connections")
+	if msg and msg ~= "" then
+		url = url .. "?msg=" .. msg
+	end
+	luci.http.redirect(url)
+end
+
+function kick_client()
+	local cn   = luci.http.formvalue("cn")
+	local ip   = luci.http.formvalue("ip")
+	local port = luci.http.formvalue("port")
+
+	if not valid_cn(cn) then
+		redirect_connections("bad")
+		return
+	end
+
+	local ok = kick_one(cn, ip, port)
+	redirect_connections(ok and "kick_ok" or "kick_error")
+end
+
+function ban_client()
+	local cn   = luci.http.formvalue("cn")
+	local ip   = luci.http.formvalue("ip")
+	local port = luci.http.formvalue("port")
+
+	if not valid_cn(cn) then
+		redirect_connections("bad")
+		return
+	end
+
+	local _, set = read_bans()
+	set[cn] = true
+	write_bans(set)
+
+	local ok = kick_one(cn, ip, port)
+	redirect_connections(ok and "ban_ok" or "ban_saved")
+end
+
+function unban_client()
+	local cn = luci.http.formvalue("cn")
+	if not valid_cn(cn) then
+		redirect_connections("bad")
+		return
+	end
+
+	local _, set = read_bans()
+	set[cn] = nil
+	write_bans(set)
+	redirect_connections("unban_ok")
 end
 
 function add_user()
@@ -616,6 +837,16 @@ function act_status()
 	if not e.server_running then
 		e.clients = {}
 		e.client_count = 0
+	end
+
+	local banned_list, banned_set = read_bans()
+	e.banned          = banned_list
+	e.banned_count    = #banned_list
+	e.mgmt_configured = ((uci:get("openvpn", "myvpn", "management") or "") ~= "")
+	e.nft_available   = luci.sys.call("command -v nft >/dev/null 2>&1") == 0
+	e.kick_method     = e.mgmt_configured and "management" or (e.nft_available and "nftables" or "none")
+	for _, c in ipairs(e.clients) do
+		c.banned = (banned_set[c.common_name] or banned_set[c.username]) and true or false
 	end
 
 	e.max_clients     = tonumber(uci:get("openvpn", "myvpn", "max_clients")) or 0

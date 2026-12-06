@@ -2,6 +2,7 @@
 
 # 配置路径
 PASSFILE="/etc/openvpn/server/psw-file"
+BANFILE="/etc/openvpn/server/banned-users"
 LOG_FILE="/etc/openvpn/openvpn-password.log"
 TIME_STAMP=$(date "+%Y-%m-%d %T")
 
@@ -10,6 +11,12 @@ TARGET_CONF="$1"
 
 # 在开启 username-as-common-name 后，common_name 变量就是用户名
 USER_NAME="$common_name"
+
+# 禁止名单：返回非 0 会让 OpenVPN 拒绝此次连接
+if [ -n "$USER_NAME" ] && [ -f "$BANFILE" ] && awk -v u="$USER_NAME" '!/^[[:space:]]*[#;]/ && $1==u {found=1} END{exit !found}' "$BANFILE"; then
+    echo "${TIME_STAMP}: [CONNECT] 禁止: 用户=$USER_NAME" >> ${LOG_FILE}
+    exit 1
+fi
 
 if [ -n "$USER_NAME" ]; then
     # 从 psw-file 中获取第3列的固定 IP
